@@ -5,7 +5,7 @@ namespace QQBot;
 /// <summary>
 ///     表示一张可发送到 QQ 群聊或单聊的图文卡片。
 /// </summary>
-[DebuggerDisplay("{Title,nq}")]
+[DebuggerDisplay("{DebuggerDisplay,nq}")]
 public sealed record MessageCard
 {
     /// <summary>
@@ -55,4 +55,6 @@ public sealed record MessageCard
 
         return value;
     }
+
+    private string DebuggerDisplay => Title;
 }
