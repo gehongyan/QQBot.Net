@@ -482,6 +482,7 @@ public partial class QQBotShardedClient : BaseSocketClient, IQQBotClient
                     foreach (var client in _shards)
                         client?.Dispose();
                 }
+                base.ApiClient.Dispose();
             }
 
             _isDisposed = true;

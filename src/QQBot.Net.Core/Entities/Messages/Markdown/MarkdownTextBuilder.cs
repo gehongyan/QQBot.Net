@@ -15,6 +15,7 @@ public class MarkdownTextBuilder : IMarkdownBuilder, IEquatable<MarkdownTextBuil
 
     private string? _simpleText;
     private StringBuilder? _textBuilder;
+    private List<(ImageAsset Asset, int Offset, string Markup)>? _imageReferences;
 
     /// <summary>
     ///     获取或设置 Markdown 文本内容。
@@ -24,6 +25,7 @@ public class MarkdownTextBuilder : IMarkdownBuilder, IEquatable<MarkdownTextBuil
         get => UseStringBuilder ? _textBuilder.ToString() : _simpleText;
         set
         {
+            _imageReferences?.Clear();
             if (UseStringBuilder)
             {
                 _textBuilder.Clear();
@@ -82,10 +84,23 @@ public class MarkdownTextBuilder : IMarkdownBuilder, IEquatable<MarkdownTextBuil
     }
 
     /// <inheritdoc cref="IMarkdownBuilder.Build" />
-    public MarkdownText Build() => new(Text, ForceVerifyImageResource);
+    public MarkdownText Build()
+    {
+        string text = Text;
+        if (_imageReferences is not { Count: > 0 })
+            return new MarkdownText(text, ForceVerifyImageResource);
+
+        return new MarkdownText(text, ForceVerifyImageResource)
+        {
+            ImageAssets = _imageReferences
+                .Where(x => x.Offset <= text.Length
+                    && text.AsSpan(x.Offset).StartsWith(x.Markup, StringComparison.Ordinal))
+                .Select(x => x.Asset).Distinct().ToArray()
+        };
+    }
 
     /// <inheritdoc />
-    IMarkdown IMarkdownBuilder.Build() => new MarkdownText(Text, ForceVerifyImageResource);
+    IMarkdown IMarkdownBuilder.Build() => Build();
 
     /// <inheritdoc />
     public bool Equals(MarkdownTextBuilder? other)
@@ -314,6 +329,23 @@ public class MarkdownTextBuilder : IMarkdownBuilder, IEquatable<MarkdownTextBuil
     {
         EnsureStringBuilder();
         _textBuilder.Append(Format.Image(attachment, size));
+        return this;
+    }
+
+    /// <summary>
+    ///     追加机器人的图片素材，并在消息发送成功后更新该素材实例的预计到期时间。
+    /// </summary>
+    /// <param name="asset"> 要引用的图片素材。 </param>
+    /// <param name="alternative"> 图片的替代文本。 </param>
+    /// <param name="size"> 图片的尺寸。 </param>
+    /// <returns> 当前文本构建器实例。 </returns>
+    public MarkdownTextBuilder AppendImage(ImageAsset asset, string alternative = "", Size? size = null)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        EnsureStringBuilder();
+        string markup = Format.Image(asset.Url, alternative, size);
+        (_imageReferences ??= []).Add((asset, _textBuilder.Length, markup));
+        _textBuilder.Append(markup);
         return this;
     }
 

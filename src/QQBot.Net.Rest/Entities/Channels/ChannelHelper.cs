@@ -293,6 +293,7 @@ internal static class ChannelHelper
             .ConfigureAwait(false);
         SendUserGroupMessageResponse response = await client.ApiClient
             .SendUserMessageAsync(channel.Id, args, options).ConfigureAwait(false);
+        RecordImageReferences(client, markdown, response.Timestamp);
         return CreateMessageEntity(client, channel, args, response);
     }
 
@@ -307,6 +308,7 @@ internal static class ChannelHelper
             .ConfigureAwait(false);
         SendUserGroupMessageResponse response = await client.ApiClient
             .SendGroupMessageAsync(channel.Id, args, options).ConfigureAwait(false);
+        RecordImageReferences(client, markdown, response.Timestamp);
         return CreateMessageEntity(client, channel, args, response);
     }
 
@@ -342,6 +344,7 @@ internal static class ChannelHelper
             if (needDispose && multipartFile.HasValue)
                 await multipartFile.Value.Stream.DisposeAsync();
         }
+        RecordImageReferences(client, markdown, response.Timestamp);
         return CreateMessageEntity(client, channel, response);
     }
 
@@ -370,6 +373,7 @@ internal static class ChannelHelper
             .SendDirectMessageAsync(channel.Id, args, options).ConfigureAwait(false);
         if (needDispose && multipartFile.HasValue)
             await multipartFile.Value.Stream.DisposeAsync();
+        RecordImageReferences(client, markdown, response.Timestamp);
         return CreateMessageEntity(client, channel, response);
     }
 
@@ -379,6 +383,15 @@ internal static class ChannelHelper
         if (card is not null && (content is not null || markdown is not null || attachment.HasValue
             || embed is not null || ark is not null || keyboard is not null))
             throw new ArgumentException("A message card must be sent without other message content.", nameof(card));
+    }
+
+    private static void RecordImageReferences(BaseQQBotClient client, IMarkdown? markdown, DateTimeOffset timestamp)
+    {
+        if (markdown is MarkdownText text)
+        {
+            foreach (ImageAsset asset in text.ImageAssets)
+                asset.RecordReference(client, timestamp);
+        }
     }
 
     private static async Task<SendUserGroupMessageParams> CreateUserGroupMessageParamsAsync(

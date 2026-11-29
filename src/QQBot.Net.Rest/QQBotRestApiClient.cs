@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -32,6 +33,11 @@ internal class QQBotRestApiClient : IDisposable
     protected readonly JsonSerializerOptions _serializerOptions;
     protected readonly SemaphoreSlim _stateLock;
     private readonly RestClientProvider _restClientProvider;
+    private readonly HttpClient _imageUploadClient = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    }) { Timeout = Timeout.InfiniteTimeSpan };
 
     protected bool _isDisposed;
     private CancellationTokenSource? _loginCancellationToken;
@@ -101,7 +107,11 @@ internal class QQBotRestApiClient : IDisposable
     internal virtual void Dispose(bool disposing)
     {
         if (!_isDisposed)
+        {
+            if (disposing)
+                _imageUploadClient.Dispose();
             _isDisposed = true;
+        }
     }
 
     public void Dispose() => Dispose(true);
@@ -1110,6 +1120,56 @@ internal class QQBotRestApiClient : IDisposable
         return await SendJsonAsync<SendAttachmentResponse>(HttpMethod.Post,
                 () => $"v2/groups/{id}/files", args, ids, ClientBucketType.SendEdit, false, options)
             .ConfigureAwait(false);
+    }
+
+    #endregion
+
+    #region Image Assets
+
+    public Task<PrepareImageAssetResponse> PrepareImageAssetAsync(PrepareImageAssetParams args,
+        RequestOptions options) =>
+        SendJsonAsync<PrepareImageAssetResponse>(HttpMethod.Post, () => "v2/media-images/prepare", args,
+            new BucketIds(), options: RequestOptions.CreateOrClone(options));
+
+    public async Task<string> UploadImageAssetContentAsync(Uri uploadUri, ReadOnlyMemory<byte> image,
+        string contentType, RequestOptions options)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Put, uploadUri);
+        request.Content = new ReadOnlyMemoryContent(image);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        using CancellationTokenSource timeout =
+            CancellationTokenSource.CreateLinkedTokenSource(options.CancellationToken);
+        if (options.Timeout is { } milliseconds)
+            timeout.CancelAfter(milliseconds);
+        using HttpResponseMessage response = await _imageUploadClient
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        EntityTagHeaderValue? tag = response.Headers.ETag;
+        string? md5 = tag?.Tag.Trim('"');
+        if (tag is null || tag.IsWeak || md5 is not { Length: 32 } || !md5.All(Uri.IsHexDigit))
+            throw new InvalidDataException("The storage service did not return an MD5 entity tag.");
+
+        return md5;
+    }
+
+    public Task<CompleteImageAssetResponse> CompleteImageAssetAsync(CompleteImageAssetParams args,
+        RequestOptions options) =>
+        SendJsonAsync<CompleteImageAssetResponse>(HttpMethod.Post, () => "v2/media-images/complete", args,
+            new BucketIds(), options: RequestOptions.CreateOrClone(options));
+
+    public Task<GetImageAssetsResponse> GetImageAssetsAsync(string? cursor, RequestOptions? options)
+    {
+        string query = string.IsNullOrEmpty(cursor) ? string.Empty : $"?cursor={Uri.EscapeDataString(cursor)}";
+        return SendAsync<GetImageAssetsResponse>(HttpMethod.Get, () => $"v2/media-images{query}",
+            new BucketIds(), options: RequestOptions.CreateOrClone(options));
+    }
+
+    public Task DeleteImageAssetAsync(string imageId, RequestOptions? options)
+    {
+        Preconditions.NotNullOrWhiteSpace(imageId, nameof(imageId));
+        string id = Uri.EscapeDataString(imageId);
+        return SendAsync(HttpMethod.Delete, () => $"v2/media-images/{id}/delete",
+            new BucketIds(), options: RequestOptions.CreateOrClone(options));
     }
 
     #endregion

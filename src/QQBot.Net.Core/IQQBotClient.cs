@@ -108,6 +108,41 @@ public interface IQQBotClient : IDisposable
     /// <returns> 一个表示异步获取操作的任务，其结果为包含当前 Bot 资料页的分享链接的 <see cref="Uri"/> 对象。 </returns>
     Task<Uri> GenerateProfileUrlAsync(string? callbackData = null, RequestOptions? options = null);
 
+    #region Image Assets
+
+    /// <summary>
+    ///     上传本地图片素材，供此机器人在 Markdown 消息中引用。
+    /// </summary>
+    /// <param name="path"> 图片文件路径。支持 PNG、JPEG、GIF 和 WebP，单张最多 10 MB。 </param>
+    /// <param name="options"> 发送请求时要使用的选项。 </param>
+    /// <returns> 已上传的图片素材。 </returns>
+    Task<ImageAsset> UploadImageAssetAsync(string path, RequestOptions? options = null);
+
+    /// <summary>
+    ///     从流的当前位置读取图片并上传，供此机器人在 Markdown 消息中引用。
+    /// </summary>
+    /// <param name="stream"> 可读的图片流。调用方负责释放此流。 </param>
+    /// <param name="fileName"> 含扩展名的文件名。支持 PNG、JPEG、GIF 和 WebP，单张最多 10 MB。 </param>
+    /// <param name="options"> 发送请求时要使用的选项。 </param>
+    /// <returns> 已上传的图片素材。 </returns>
+    Task<ImageAsset> UploadImageAssetAsync(Stream stream, string fileName, RequestOptions? options = null);
+
+    /// <summary>
+    ///     按上传时间倒序分页获取此机器人的有效图片素材。
+    /// </summary>
+    /// <param name="options"> 发送请求时要使用的选项。 </param>
+    /// <returns> 按页返回的有效图片素材。 </returns>
+    IAsyncEnumerable<IReadOnlyCollection<ImageAsset>> GetImageAssetsAsync(RequestOptions? options = null);
+
+    /// <summary>
+    ///     根据标识删除图片素材并释放配额。已发送的消息保留图片。
+    /// </summary>
+    /// <param name="imageId"> 要删除的素材标识。 </param>
+    /// <param name="options"> 发送请求时要使用的选项。 </param>
+    Task DeleteImageAssetAsync(string imageId, RequestOptions? options = null);
+
+    #endregion
+
     #region Group Join Approval Strategies
 
     /// <summary>

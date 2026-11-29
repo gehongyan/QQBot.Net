@@ -35,6 +35,8 @@ public class MarkdownText : IMarkdown, IEquatable<MarkdownText>
         ForceVerifyImageResource = forceVerifyImageResource;
     }
 
+    internal IReadOnlyCollection<ImageAsset> ImageAssets { get; init; } = [];
+
     private string DebuggerDisplay => $"Text: {Text}, ForceVerifyImageResource: {ForceVerifyImageResource}";
 
     /// <inheritdoc />

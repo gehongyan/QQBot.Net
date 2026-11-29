@@ -157,8 +157,6 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
                 _connectCancellationToken?.Dispose();
                 WebSocketClient?.Dispose();
             }
-
-            _isDisposed = true;
         }
 
         base.Dispose(disposing);

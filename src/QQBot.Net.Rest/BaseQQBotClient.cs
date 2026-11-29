@@ -250,6 +250,29 @@ public abstract class BaseQQBotClient : IQQBotClient
 
     #endregion
 
+    #region Image Assets
+
+    /// <inheritdoc />
+    public async Task<ImageAsset> UploadImageAssetAsync(string path, RequestOptions? options = null)
+    {
+        await using FileStream stream = File.OpenRead(path);
+        return await UploadImageAssetAsync(stream, Path.GetFileName(path), options).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<ImageAsset> UploadImageAssetAsync(Stream stream, string fileName, RequestOptions? options = null) =>
+        ImageAssetHelper.UploadAsync(this, stream, fileName, options);
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<IReadOnlyCollection<ImageAsset>> GetImageAssetsAsync(RequestOptions? options = null) =>
+        ImageAssetHelper.GetAssetsAsync(this, options, options?.CancellationToken ?? CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task DeleteImageAssetAsync(string imageId, RequestOptions? options = null) =>
+        ApiClient.DeleteImageAssetAsync(imageId, options);
+
+    #endregion
+
     #region Group Join Approval Strategies
 
     /// <inheritdoc cref="QQBot.IQQBotClient.GetJoinApprovalStrategiesAsync(QQBot.RequestOptions)" />

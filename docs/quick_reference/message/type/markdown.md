@@ -29,6 +29,8 @@ MarkdownText c = new MarkdownTextBuilder(sb).Build();
 对于在 <xref:QQBot.IUserChannel> 与 <xref:QQBot.IGroupChannel> 发送的 Markdown，可通过
 `ForceVerifyImageResource` 控制图片资源校验行为（文字子频道与频道私信忽略此选项）。
 
+关于上传和复用 Markdown 图片，请参阅[素材管理](xref:Guides.QuickReference.Message.MaterialManagement)。
+
 ### [模板 Markdown（已弃用）]
 
 <xref:QQBot.MarkdownTemplateBuilder> 用于构造模板 Markdown，但 QQ 平台的 Markdown 模板已弃用，

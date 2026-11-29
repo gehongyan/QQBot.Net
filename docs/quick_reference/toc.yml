@@ -50,6 +50,8 @@
               topicUid: Guides.QuickReference.Message.Channel.Reaction
             - name: 频道消息事件
               topicUid: Guides.QuickReference.Message.Channel.Event
+        - name: 素材管理
+          topicUid: Guides.QuickReference.Message.MaterialManagement
         - name: 消息类型
           items:
             - name: Markdown 消息
