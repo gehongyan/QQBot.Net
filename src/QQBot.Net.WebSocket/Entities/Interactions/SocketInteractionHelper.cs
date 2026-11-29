@@ -6,7 +6,7 @@ internal static class SocketInteractionHelper
 {
     public static async Task<IUserMessage> SendMessageAsync(SocketInteraction interaction, string? content,
         IMarkdown? markdown, FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
-        MessageReference? messageReference, RequestOptions? options)
+        MessageCard? card, MessageReference? messageReference, RequestOptions? options)
     {
         if (string.IsNullOrWhiteSpace(interaction.EventId))
             throw new NotSupportedException("The interaction does not contain a gateway event ID.");
@@ -15,15 +15,16 @@ internal static class SocketInteractionHelper
         {
             InteractionScene.C2C when interaction.UserOpenId.HasValue =>
                 await ChannelHelper.SendMessageAsync(GetUserChannel(interaction), interaction.Client,
-                        content, markdown, attachment, embed, ark, keyboard, messageReference, null,
+                        content, markdown, attachment, embed, ark, keyboard, card, messageReference, null,
                         interaction.EventId, false, options)
                     .ConfigureAwait(false),
             InteractionScene.Group when interaction.GroupOpenId.HasValue =>
                 await ChannelHelper.SendMessageAsync(GetGroupChannel(interaction), interaction.Client,
-                        content, markdown, attachment, embed, ark, keyboard, messageReference, null,
+                        content, markdown, attachment, embed, ark, keyboard, card, messageReference, null,
                         interaction.EventId, options)
                     .ConfigureAwait(false),
-            InteractionScene.Guild when interaction.GuildId.HasValue && interaction.ChannelId.HasValue =>
+            InteractionScene.Guild when card is null
+                && interaction.GuildId.HasValue && interaction.ChannelId.HasValue =>
                 await SendGuildMessageAsync(interaction, content, markdown, attachment, embed, ark, keyboard,
                         messageReference, options)
                     .ConfigureAwait(false),

@@ -25,6 +25,10 @@ internal class SendUserGroupMessageParams
     [JsonPropertyName("embed")]
     public MessageEmbed? Embed { get; init; }
 
+    [JsonPropertyName("card")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageCard? Card { get; init; }
+
     [JsonPropertyName("media")]
     public MediaFileInfo? MediaFileInfo { get; init; }
 

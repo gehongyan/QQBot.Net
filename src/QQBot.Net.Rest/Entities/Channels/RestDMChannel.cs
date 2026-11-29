@@ -73,9 +73,11 @@ public class RestDMChannel : RestEntity<string>, IDMChannel
 
     /// <inheritdoc />
     async Task<IUserMessage> IMessageChannel.SendMessageAsync(string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, RequestOptions? options)
     {
+        if (card is not null)
+            throw new NotSupportedException("Cannot send a message card to this channel.");
         if (keyboard is not null)
             throw new NotSupportedException("Cannot send a keyboard to IDMChannel.");
         return await SendMessageAsync(content, markdown, attachment, embed, ark,

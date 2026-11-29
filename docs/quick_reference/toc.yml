@@ -56,6 +56,8 @@
               topicUid: Guides.QuickReference.Message.Type.Markdown
             - name: Ark 消息
               topicUid: Guides.QuickReference.Message.Type.Ark
+            - name: 图文卡片
+              topicUid: Guides.QuickReference.Message.Type.Card
             - name: Embed 消息
               topicUid: Guides.QuickReference.Message.Type.Embed
             - name: 富媒体上传

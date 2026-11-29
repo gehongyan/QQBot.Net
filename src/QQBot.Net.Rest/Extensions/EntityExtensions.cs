@@ -102,6 +102,21 @@ internal static class EntityExtensions
 
     #endregion
 
+    #region Card
+
+    public static API.MessageCard ToModel(this MessageCard entity) => new()
+    {
+        Content = new MessageCardContent
+        {
+            Title = entity.Title,
+            Description = entity.Description,
+            Url = entity.Url,
+            ImageUrl = entity.ImageUrl
+        }
+    };
+
+    #endregion
+
     #region Keyboard
 
     public static Keyboard ToModel(this IKeyboard entity) => new()

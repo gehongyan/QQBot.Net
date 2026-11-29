@@ -34,11 +34,12 @@ public class SocketGroupChannel : SocketChannel, IGroupChannel, ISocketMessageCh
 
     #region Messages
 
-    /// <inheritdoc cref="QQBot.IMessageChannel.SendMessageAsync(System.String,IMarkdown,System.Nullable{QQBot.FileAttachment},QQBot.Embed,QQBot.Ark,QQBot.IKeyboard,QQBot.MessageReference,QQBot.IUserMessage,QQBot.RequestOptions)" />
+    /// <inheritdoc cref="IMessageChannel.SendMessageAsync" />
     public Task<IUserMessage> SendMessageAsync(string? content = null, IMarkdown? markdown = null,
         FileAttachment? attachment = null, Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
-        MessageReference? messageReference = null, IUserMessage? passiveSource = null, RequestOptions? options = null) =>
-        ChannelHelper.SendMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard,
+        MessageCard? card = null, MessageReference? messageReference = null, IUserMessage? passiveSource = null,
+        RequestOptions? options = null) =>
+        ChannelHelper.SendMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard, card,
             messageReference, passiveSource, null, options);
 
     /// <inheritdoc />
@@ -156,9 +157,10 @@ public class SocketGroupChannel : SocketChannel, IGroupChannel, ISocketMessageCh
 
     /// <inheritdoc />
     Task<IUserMessage> IMessageChannel.SendMessageAsync(string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, RequestOptions? options) =>
-        SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, messageReference, passiveSource, options);
+        SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, card,
+            messageReference, passiveSource, options);
 
     /// <inheritdoc />
     Task<IMessage?> IMessageChannel.GetMessageAsync(string id, CacheMode mode, RequestOptions? options)

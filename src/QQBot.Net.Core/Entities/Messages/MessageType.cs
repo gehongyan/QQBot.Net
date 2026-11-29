@@ -33,5 +33,10 @@ public enum MessageType
     /// <summary>
     ///     富媒体消息。
     /// </summary>
-    Media = 7
+    Media = 7,
+
+    /// <summary>
+    ///     图文卡片消息。
+    /// </summary>
+    Card = 8
 }

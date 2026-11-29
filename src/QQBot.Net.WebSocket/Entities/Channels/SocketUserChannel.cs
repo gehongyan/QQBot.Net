@@ -38,11 +38,12 @@ public class SocketUserChannel : SocketChannel, IUserChannel, ISocketPrivateChan
 
     #region Messages
 
-    /// <inheritdoc cref="QQBot.IMessageChannel.SendMessageAsync(System.String,IMarkdown,System.Nullable{QQBot.FileAttachment},QQBot.Embed,QQBot.Ark,QQBot.IKeyboard,QQBot.MessageReference,QQBot.IUserMessage,QQBot.RequestOptions)" />
+    /// <inheritdoc cref="IMessageChannel.SendMessageAsync" />
     public Task<IUserMessage> SendMessageAsync(string? content = null, IMarkdown? markdown = null,
         FileAttachment? attachment = null, Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
-        MessageReference? messageReference = null, IUserMessage? passiveSource = null, RequestOptions? options = null) =>
-        ChannelHelper.SendMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard,
+        MessageCard? card = null, MessageReference? messageReference = null, IUserMessage? passiveSource = null,
+        RequestOptions? options = null) =>
+        ChannelHelper.SendMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard, card,
             messageReference, passiveSource, null, false, options);
 
     /// <inheritdoc />
@@ -58,7 +59,8 @@ public class SocketUserChannel : SocketChannel, IUserChannel, ISocketPrivateChan
 
     /// <inheritdoc />
     public Task<StreamMessageChunkResult> SendStreamMessageChunkAsync(StreamMessageChunk chunk,
-        IUserMessage? passiveSource = null, RequestOptions? options = null) =>
+        IUserMessage? passiveSource = null,
+        RequestOptions? options = null) =>
         ChannelHelper.SendStreamMessageChunkAsync(this, Client, chunk, passiveSource, options);
 
     /// <inheritdoc />
@@ -69,7 +71,8 @@ public class SocketUserChannel : SocketChannel, IUserChannel, ISocketPrivateChan
     /// <inheritdoc />
     public Task<IUserMessageStream> StartStreamMessageAsync(string initialContent,
         StreamMessageContentType contentType = StreamMessageContentType.Text,
-        IUserMessage? passiveSource = null, RequestOptions? options = null) =>
+        IUserMessage? passiveSource = null,
+        RequestOptions? options = null) =>
         ChannelHelper.StartStreamMessageAsync(this, Client, initialContent, contentType, passiveSource, options);
 
     /// <inheritdoc />
@@ -81,8 +84,8 @@ public class SocketUserChannel : SocketChannel, IUserChannel, ISocketPrivateChan
     /// <inheritdoc />
     public Task<IUserMessage> SendWakeupMessageAsync(string? content = null, IMarkdown? markdown = null,
         FileAttachment? attachment = null, Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
-        MessageReference? messageReference = null, RequestOptions? options = null) =>
-        ChannelHelper.SendWakeupMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard,
+        MessageCard? card = null, MessageReference? messageReference = null, RequestOptions? options = null) =>
+        ChannelHelper.SendWakeupMessageAsync(this, Client, content, markdown, attachment, embed, ark, keyboard, card,
             messageReference, options);
 
     #endregion
@@ -123,9 +126,10 @@ public class SocketUserChannel : SocketChannel, IUserChannel, ISocketPrivateChan
 
     /// <inheritdoc />
     Task<IUserMessage> IMessageChannel.SendMessageAsync(string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, RequestOptions? options) =>
-        SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, messageReference, passiveSource, options);
+        SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, card,
+            messageReference, passiveSource, options);
 
     /// <inheritdoc />
     Task<IMessage?> IMessageChannel.GetMessageAsync(string id, CacheMode mode, RequestOptions? options)

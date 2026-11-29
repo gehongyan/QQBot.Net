@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using QQBot.Rest;
 using Model = QQBot.API.Gateway.InteractionEvent;
 using ResolvedModel = QQBot.API.Gateway.InteractionResolvedData;
 
@@ -143,20 +144,27 @@ public class SocketInteraction : SocketEntity<string>
     /// <param name="embed"> 要发送的嵌入式消息内容。 </param>
     /// <param name="ark"> 要发送的模板消息内容。 </param>
     /// <param name="keyboard"> 要发送的按钮。 </param>
+    /// <param name="card"> 要单独发送的群聊或单聊图文卡片。 </param>
     /// <param name="messageReference"> 消息引用，用于回复消息。 </param>
     /// <param name="options"> 发送请求时要使用的选项。 </param>
     /// <exception cref="InvalidOperationException"> 此互动已经回应或正在回应。 </exception>
     /// <exception cref="NotSupportedException"> 此互动没有提供可用于发送消息的聊天上下文。 </exception>
     public async Task RespondAsync(string? content = null, IMarkdown? markdown = null,
         FileAttachment? attachment = null, Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
-        MessageReference? messageReference = null, RequestOptions? options = null)
+        MessageCard? card = null, MessageReference? messageReference = null, RequestOptions? options = null)
     {
+        if (card is not null)
+        {
+            EnsureCardSupported();
+            ChannelHelper.ValidateCardContent(card, content, markdown, attachment, embed, ark, keyboard);
+        }
+
         if (!TryBeginResponse())
             throw new InvalidOperationException("This interaction has already been acknowledged.");
 
         try
         {
-            await SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, messageReference, options)
+            await SendMessageAsync(content, markdown, attachment, embed, ark, keyboard, card, messageReference, options)
                 .ConfigureAwait(false);
         }
         catch
@@ -216,14 +224,15 @@ public class SocketInteraction : SocketEntity<string>
     /// <param name="embed"> 要发送的嵌入式消息内容。 </param>
     /// <param name="ark"> 要发送的模板消息内容。 </param>
     /// <param name="keyboard"> 要发送的按钮。 </param>
+    /// <param name="card"> 要单独发送的群聊或单聊图文卡片。 </param>
     /// <param name="messageReference"> 消息引用，用于回复消息。 </param>
     /// <param name="options"> 发送请求时要使用的选项。 </param>
     /// <returns> 一个表示异步发送操作的任务。任务的结果包含所发送的消息。 </returns>
     /// <exception cref="NotSupportedException"> 此互动没有提供可用于发送消息的聊天上下文。 </exception>
     public Task<IUserMessage> SendMessageAsync(string? content = null, IMarkdown? markdown = null,
         FileAttachment? attachment = null, Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
-        MessageReference? messageReference = null, RequestOptions? options = null) =>
-        SocketInteractionHelper.SendMessageAsync(this, content, markdown, attachment, embed, ark, keyboard,
+        MessageCard? card = null, MessageReference? messageReference = null, RequestOptions? options = null) =>
+        SocketInteractionHelper.SendMessageAsync(this, content, markdown, attachment, embed, ark, keyboard, card,
             messageReference, options);
 
     /// <summary>
@@ -280,6 +289,13 @@ public class SocketInteraction : SocketEntity<string>
             Volatile.Write(ref _responseState, 0);
             return false;
         }
+    }
+
+    private void EnsureCardSupported()
+    {
+        if (string.IsNullOrWhiteSpace(EventId) || !(Scene == InteractionScene.Group && GroupOpenId.HasValue
+            || Scene == InteractionScene.C2C && UserOpenId.HasValue))
+            throw new NotSupportedException("Only group and C2C interactions with an event ID support message cards.");
     }
 
     private bool TryBeginResponse() => Interlocked.CompareExchange(ref _responseState, 1, 0) == 0;

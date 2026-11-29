@@ -163,9 +163,11 @@ public class SocketTextChannel : SocketGuildChannel, ITextChannel, ISocketMessag
 
     /// <inheritdoc />
     Task<IUserMessage> IMessageChannel.SendMessageAsync(string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, RequestOptions? options)
     {
+        if (card is not null)
+            throw new NotSupportedException("Cannot send a message card to this channel.");
         if (keyboard is not null)
             throw new NotSupportedException("Cannot send a keyboard to ITextChannel.");
         return SendMessageAsync(content, markdown, attachment, embed, ark, messageReference, passiveSource, options);

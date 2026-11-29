@@ -30,15 +30,16 @@ public abstract class ModuleBase<T> : IModuleBase
     /// <param name="embed"> 要发送的嵌入式消息内容。 </param>
     /// <param name="ark"> 要发送的模板消息内容。 </param>
     /// <param name="keyboard"> 要发送的按钮。 </param>
+    /// <param name="card"> 要单独发送的群聊或单聊图文卡片。 </param>
     /// <param name="messageReference"> 消息引用，用于回复消息。 </param>
     /// <param name="options"> 发送请求时要使用的选项。 </param>
     /// <returns> 一个表示异步发送操作的任务。任务的结果包含所发送消息的可延迟加载的消息对象。 </returns>
     protected virtual async Task<IUserMessage> ReplyAsync(
         string? content = null, IMarkdown? markdown = null, FileAttachment? attachment = null,
-        Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null,
+        Embed? embed = null, Ark? ark = null, IKeyboard? keyboard = null, MessageCard? card = null,
         MessageReference? messageReference = null, RequestOptions? options = null) =>
         await Context.Message
-            .ReplyAsync(content, markdown, attachment, embed, ark, keyboard, messageReference, options)
+            .ReplyAsync(content, markdown, attachment, embed, ark, keyboard, card, messageReference, options)
             .ConfigureAwait(false);
 
     /// <inheritdoc cref="QQBot.Commands.IModuleBase.BeforeExecuteAsync(QQBot.Commands.CommandInfo)" />

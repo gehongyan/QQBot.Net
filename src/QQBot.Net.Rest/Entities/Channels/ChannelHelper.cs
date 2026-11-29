@@ -277,39 +277,20 @@ internal static class ChannelHelper
 
     public static Task<IUserMessage> SendWakeupMessageAsync(
         IUserChannel channel, BaseQQBotClient client, string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, RequestOptions? options) =>
-        SendMessageAsync(channel, client, content, markdown, attachment, embed, ark, keyboard,
+        SendMessageAsync(channel, client, content, markdown, attachment, embed, ark, keyboard, card,
             messageReference, null, null, true, options);
 
     public static async Task<IUserMessage> SendMessageAsync(
         IUserChannel channel, BaseQQBotClient client, string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, string? eventId,
         bool isWakeup, RequestOptions? options)
     {
-        MediaFileInfo? mediaFileInfo = attachment.HasValue
-            ? await EnsureUserGroupFileAttachmentAsync(client, channel, attachment.Value, options)
-            : null;
-        int messageSequence = CreateMessageSequence(client.MessageSequenceGenerationParameters,
-            content, markdown, mediaFileInfo, embed, ark, keyboard, messageReference, passiveSource);
-        SendUserGroupMessageParams args = new()
-        {
-            Content = content,
-            MessageType = InferMessageType(content, markdown, attachment, embed, ark, keyboard),
-            Markdown = markdown?.ToModel(includeForceVerifyImageResource: true),
-            Keyboard = keyboard?.ToModel(),
-            Ark = ark?.ToModel(),
-            Embed = embed?.ToModel(),
-            MediaFileInfo = mediaFileInfo.HasValue
-                ? new API.Rest.MediaFileInfo { FileInfo = mediaFileInfo.Value.FileInfo }
-                : null,
-            MessageReference = messageReference?.ToModel(),
-            EventId = isWakeup ? null : eventId,
-            MessageId = isWakeup || eventId is not null ? null : passiveSource?.Id,
-            MessageSequence = isWakeup || eventId is null ? messageSequence : null,
-            IsWakeup = isWakeup ? true : null
-        };
+        SendUserGroupMessageParams args = await CreateUserGroupMessageParamsAsync(channel, client, content, markdown,
+            attachment, embed, ark, keyboard, card, messageReference, passiveSource, eventId, isWakeup, options)
+            .ConfigureAwait(false);
         SendUserGroupMessageResponse response = await client.ApiClient
             .SendUserMessageAsync(channel.Id, args, options).ConfigureAwait(false);
         return CreateMessageEntity(client, channel, args, response);
@@ -317,31 +298,13 @@ internal static class ChannelHelper
 
     public static async Task<IUserMessage> SendMessageAsync(
         IGroupChannel channel, BaseQQBotClient client, string? content, IMarkdown? markdown,
-        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
         MessageReference? messageReference, IUserMessage? passiveSource, string? eventId,
         RequestOptions? options)
     {
-        MediaFileInfo? mediaFileInfo = attachment.HasValue
-            ? await EnsureUserGroupFileAttachmentAsync(client, channel, attachment.Value, options)
-            : null;
-        int messageSequence = CreateMessageSequence(client.MessageSequenceGenerationParameters,
-            content, markdown, mediaFileInfo, embed, ark, keyboard, messageReference, passiveSource);
-        SendUserGroupMessageParams args = new()
-        {
-            Content = content,
-            MessageType = InferMessageType(content, markdown, attachment, embed, ark, keyboard),
-            Markdown = markdown?.ToModel(includeForceVerifyImageResource: true),
-            Keyboard = keyboard?.ToModel(),
-            Ark = ark?.ToModel(),
-            Embed = embed?.ToModel(),
-            MediaFileInfo = mediaFileInfo.HasValue
-                ? new API.Rest.MediaFileInfo { FileInfo = mediaFileInfo.Value.FileInfo }
-                : null,
-            MessageReference = messageReference?.ToModel(),
-            EventId = eventId,
-            MessageId = eventId is null ? passiveSource?.Id : null,
-            MessageSequence = eventId is null ? messageSequence : null
-        };
+        SendUserGroupMessageParams args = await CreateUserGroupMessageParamsAsync(channel, client, content, markdown,
+            attachment, embed, ark, keyboard, card, messageReference, passiveSource, eventId, false, options)
+            .ConfigureAwait(false);
         SendUserGroupMessageResponse response = await client.ApiClient
             .SendGroupMessageAsync(channel.Id, args, options).ConfigureAwait(false);
         return CreateMessageEntity(client, channel, args, response);
@@ -410,6 +373,48 @@ internal static class ChannelHelper
         return CreateMessageEntity(client, channel, response);
     }
 
+    internal static void ValidateCardContent(MessageCard? card, string? content, IMarkdown? markdown,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard)
+    {
+        if (card is not null && (content is not null || markdown is not null || attachment.HasValue
+            || embed is not null || ark is not null || keyboard is not null))
+            throw new ArgumentException("A message card must be sent without other message content.", nameof(card));
+    }
+
+    private static async Task<SendUserGroupMessageParams> CreateUserGroupMessageParamsAsync(
+        IMessageChannel channel, BaseQQBotClient client, string? content, IMarkdown? markdown,
+        FileAttachment? attachment, Embed? embed, Ark? ark, IKeyboard? keyboard, MessageCard? card,
+        MessageReference? messageReference, IUserMessage? passiveSource, string? eventId, bool isWakeup,
+        RequestOptions? options)
+    {
+        ValidateCardContent(card, content, markdown, attachment, embed, ark, keyboard);
+        MediaFileInfo? mediaFileInfo = attachment.HasValue
+            ? await EnsureUserGroupFileAttachmentAsync(client, channel, attachment.Value, options)
+            : null;
+        int messageSequence = CreateMessageSequence(client.MessageSequenceGenerationParameters,
+            content, markdown, mediaFileInfo, embed, ark, keyboard, messageReference, passiveSource, card);
+        return new SendUserGroupMessageParams
+        {
+            Content = content,
+            MessageType = card is not null
+                ? MessageType.Card
+                : InferMessageType(content, markdown, attachment, embed, ark, keyboard),
+            Markdown = markdown?.ToModel(includeForceVerifyImageResource: true),
+            Keyboard = keyboard?.ToModel(),
+            Ark = ark?.ToModel(),
+            Embed = embed?.ToModel(),
+            Card = card?.ToModel(),
+            MediaFileInfo = mediaFileInfo.HasValue
+                ? new API.Rest.MediaFileInfo { FileInfo = mediaFileInfo.Value.FileInfo }
+                : null,
+            MessageReference = messageReference?.ToModel(),
+            EventId = isWakeup ? null : eventId,
+            MessageId = isWakeup || eventId is not null ? null : passiveSource?.Id,
+            MessageSequence = isWakeup || eventId is null ? messageSequence : null,
+            IsWakeup = isWakeup ? true : null
+        };
+    }
+
     private static async Task WarnUnsupportedForceVerifyImageResourceAsync(BaseQQBotClient client, IMarkdown? markdown)
     {
         if (markdown is not MarkdownText { ForceVerifyImageResource: not null })
@@ -446,7 +451,8 @@ internal static class ChannelHelper
 
     private static int CreateMessageSequence(MessageSequenceGenerationParameters generationParameters,
         string? content, IMarkdown? markdown, MediaFileInfo? mediaFileInfo,
-        Embed? embed, Ark? ark, IKeyboard? keyboard, MessageReference? messageReference, IUserMessage? passiveSource)
+        Embed? embed, Ark? ark, IKeyboard? keyboard, MessageReference? messageReference, IUserMessage? passiveSource,
+        MessageCard? card = null)
     {
         int value = 1;
         if (generationParameters.HasFlag(MessageSequenceGenerationParameters.AutoIncrement))
@@ -456,7 +462,7 @@ internal static class ChannelHelper
         if (generationParameters.HasFlag(MessageSequenceGenerationParameters.Random))
             value = HashCode.Combine(value, RandomNumberGenerator.GetInt32(int.MinValue, int.MaxValue));
         if (generationParameters.HasFlag(MessageSequenceGenerationParameters.Content))
-            value = HashCode.Combine(value, content);
+            value = card is null ? HashCode.Combine(value, content) : HashCode.Combine(value, card);
         if (generationParameters.HasFlag(MessageSequenceGenerationParameters.Markdown))
             value = HashCode.Combine(value, markdown);
         if (generationParameters.HasFlag(MessageSequenceGenerationParameters.FileAttachment))
