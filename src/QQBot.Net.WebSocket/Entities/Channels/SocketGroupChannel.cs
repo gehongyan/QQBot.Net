@@ -9,17 +9,21 @@ namespace QQBot.WebSocket;
 [DebuggerDisplay("{DebuggerDisplay,nq}")]
 public class SocketGroupChannel : SocketChannel, IGroupChannel, ISocketMessageChannel
 {
+    private readonly MessageCache? _messages;
+
     /// <inheritdoc cref="QQBot.IGroupChannel.Id" />
     public new Guid Id { get; }
 
     /// <inheritdoc />
-    public IReadOnlyCollection<SocketMessage> CachedMessages => [];
+    public IReadOnlyCollection<SocketMessage> CachedMessages => _messages?.Messages ?? [];
 
     /// <inheritdoc />
     internal SocketGroupChannel(QQBotSocketClient client, Guid id)
         : base(client, id.ToIdString())
     {
         Id = id;
+        if (client.MessageCacheSize > 0)
+            _messages = new MessageCache(client);
     }
 
     internal static SocketGroupChannel Create(QQBotSocketClient client, ClientState state, Guid id)
@@ -28,7 +32,7 @@ public class SocketGroupChannel : SocketChannel, IGroupChannel, ISocketMessageCh
         return channel;
     }
 
-    internal void AddMessage(SocketMessage message) { }
+    internal void AddMessage(SocketMessage message) => _messages?.Add(message);
 
     private string DebuggerDisplay => $"Unknown ({Id}, Group)";
 
@@ -149,7 +153,7 @@ public class SocketGroupChannel : SocketChannel, IGroupChannel, ISocketMessageCh
     #region ISocketMessageChannel
 
     /// <inheritdoc />
-    SocketMessage? ISocketMessageChannel.GetCachedMessage(string id) => null;
+    SocketMessage? ISocketMessageChannel.GetCachedMessage(string id) => _messages?.Get(id);
 
     #endregion
 
