@@ -8,19 +8,19 @@ internal class Attachment
     public string? Content { get; init; }
 
     [JsonPropertyName("content_type")]
-    public required string ContentType { get; init; }
+    public string? ContentType { get; init; }
 
     [JsonPropertyName("filename")]
-    public required string Filename { get; init; }
+    public string? Filename { get; init; }
 
     [JsonPropertyName("height")]
     public int? Height { get; init; }
 
     [JsonPropertyName("size")]
-    public required int Size { get; init; }
+    public int? Size { get; init; }
 
     [JsonPropertyName("url")]
-    public required string Url { get; init; }
+    public string Url { get; init; } = string.Empty;
 
     [JsonPropertyName("width")]
     public int? Width { get; init; }

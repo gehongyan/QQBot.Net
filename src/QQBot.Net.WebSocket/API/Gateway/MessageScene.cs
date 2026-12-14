@@ -4,8 +4,6 @@ namespace QQBot.API.Gateway;
 
 internal class MessageScene
 {
-    private const string MessageIndexPrefix = "msg_idx=";
-
     [JsonPropertyName("source")]
     public string? Source { get; init; }
 
@@ -13,7 +11,12 @@ internal class MessageScene
     public string[]? Extensions { get; init; }
 
     [JsonIgnore]
-    public string? MessageIndex => Extensions?
-        .FirstOrDefault(x => x.StartsWith(MessageIndexPrefix, StringComparison.Ordinal))?
-        [MessageIndexPrefix.Length..];
+    public string? MessageIndex => GetIndex("msg_idx=");
+
+    [JsonIgnore]
+    public string? ReferenceIndex => GetIndex("ref_msg_idx=");
+
+    private string? GetIndex(string prefix) => Extensions?
+        .FirstOrDefault(x => x is not null && x.Length > prefix.Length && x.StartsWith(prefix, StringComparison.Ordinal))?
+        [prefix.Length..];
 }

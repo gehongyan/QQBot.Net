@@ -34,4 +34,7 @@ internal class MessageCreatedEvent
 
     [JsonPropertyName("attachments")]
     public Attachment[]? Attachments { get; init; }
+
+    [JsonPropertyName("msg_elements")]
+    public MessageElement[]? MessageElements { get; init; }
 }
