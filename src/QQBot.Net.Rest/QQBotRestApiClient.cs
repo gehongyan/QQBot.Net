@@ -32,6 +32,7 @@ internal class QQBotRestApiClient : IDisposable
 
     protected readonly JsonSerializerOptions _serializerOptions;
     protected readonly SemaphoreSlim _stateLock;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly RestClientProvider _restClientProvider;
     private readonly HttpClient _imageUploadClient = new(new HttpClientHandler
     {
@@ -148,6 +149,8 @@ internal class QQBotRestApiClient : IDisposable
             AppId = appId;
             AuthTokenType = tokenType;
             AuthToken = token.TrimEnd();
+            AccessToken = null;
+            AccessTokenExpiresAt = null;
 
             if (tokenType == TokenType.AppSecret)
                 await RefreshAppSecretIfExpiresAsync();
@@ -163,7 +166,33 @@ internal class QQBotRestApiClient : IDisposable
         }
     }
 
-    private async Task RefreshAppSecretIfExpiresAsync()
+    protected async Task RefreshAppSecretIfExpiresAsync()
+    {
+        await _refreshLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await RefreshTokenIfNeededAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    internal async Task InvalidateAccessTokenAsync()
+    {
+        await _refreshLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            AccessTokenExpiresAt = null;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    private async Task RefreshTokenIfNeededAsync()
     {
         if (!AppId.HasValue)
             throw new InvalidOperationException("AppId must be set before logging in with an app secret.");
