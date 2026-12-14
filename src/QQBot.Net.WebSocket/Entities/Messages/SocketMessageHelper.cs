@@ -5,7 +5,7 @@ namespace QQBot.WebSocket;
 internal static class SocketMessageHelper
 {
     public static Attachment CreateAttachment(API.Gateway.Attachment model) =>
-        new(GetAttachmentType(model.ContentType), model.Url)
+        new(GetAttachmentType(model.ContentType ?? string.Empty), model.Url)
         {
             Content = model.Content,
             Filename = model.Filename,
