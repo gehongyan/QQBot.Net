@@ -269,7 +269,7 @@ public partial class QQBotSocketClient
     private async Task HandleGroupMessageCreatedAsync(object? payload, string dispatch)
     {
         if (DeserializePayload<MessageCreatedEvent>(payload) is not { } data) return;
-        if (!data.GroupId.HasValue)
+        if ((data.GroupId ?? data.GroupOpenId) is not { } groupId)
         {
             await LogGatewayErrorAsync(dispatch,
                 "Received GroupMessageCreated with no GroupId.", payload).ConfigureAwait(false);
@@ -277,7 +277,7 @@ public partial class QQBotSocketClient
         }
         SocketUser author = State.GetOrAddGlobalUser(data.Author.Id,
             _ => SocketGlobalUser.Create(this, State, data.Author));
-        SocketGroupChannel channel = GetOrCreateGroupChannel(State, data.GroupId.Value);
+        SocketGroupChannel channel = GetOrCreateGroupChannel(State, groupId);
         SocketUserMessage message = SocketUserMessage.Create(this, State, channel, author, data, dispatch);
         SocketChannelHelper.AddMessage(channel, this, message);
         await TimedInvokeAsync(_messageReceivedEvent, nameof(MessageReceived), message).ConfigureAwait(false);
