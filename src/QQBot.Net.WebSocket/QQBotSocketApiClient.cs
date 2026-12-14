@@ -86,6 +86,8 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
         WebSocketClient.BinaryMessage += OnBinaryMessage;
         WebSocketClient.Closed += async ex =>
         {
+            if (ex is Net.WebSocketClosedException { CloseCode: 4004 })
+                await InvalidateAccessTokenAsync().ConfigureAwait(false);
             if (QQBotDebugger.IsDebuggingPacket)
                 QQBotDebugger.DebugPacket(ex.ToString());
             await DisconnectAsync().ConfigureAwait(false);
@@ -251,11 +253,17 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
         await SendGatewayAsync(GatewayOpCode.Heartbeat, lastSeq, requestOptions).ConfigureAwait(false);
     }
 
-    public Task SendIdentifyAsync(int shardId = 0, int totalShards = 1,
-        GatewayIntents gatewayIntents = GatewayIntents.All, RequestOptions? options = null)
+    private async Task<string> GetGatewayTokenAsync()
     {
+        await RefreshAppSecretIfExpiresAsync().ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(AccessToken);
         ArgumentNullException.ThrowIfNull(AppId);
+        return GetPrefixedToken(AuthTokenType, AppId.Value, AccessToken);
+    }
+
+    public async Task SendIdentifyAsync(int shardId = 0, int totalShards = 1,
+        GatewayIntents gatewayIntents = GatewayIntents.All, RequestOptions? options = null)
+    {
         RequestOptions requestOptions = RequestOptions.CreateOrClone(options);
         Dictionary<string, string> props = new()
         {
@@ -265,23 +273,21 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
         };
         IdentifyParams identifyParams = new()
         {
-            Token = GetPrefixedToken(AuthTokenType, AppId.Value, AccessToken),
+            Token = await GetGatewayTokenAsync().ConfigureAwait(false),
             Intents = (int)gatewayIntents,
             ShardingParams = [shardId, totalShards],
             Properties = props
         };
         requestOptions.BucketId = GatewayBucket.Get(GatewayBucketType.Identify).Id;
-        return SendGatewayAsync(GatewayOpCode.Identify, identifyParams, requestOptions);
+        await SendGatewayAsync(GatewayOpCode.Identify, identifyParams, requestOptions).ConfigureAwait(false);
     }
 
     public async Task SendResumeAsync(Guid sessionId, int? lastSeq, RequestOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(AuthToken, nameof(AuthToken));
-        ArgumentNullException.ThrowIfNull(AppId, nameof(AppId));
         RequestOptions requestOptions = RequestOptions.CreateOrClone(options);
         ResumeParams resumeParams = new()
         {
-            Token = GetPrefixedToken(AuthTokenType, AppId.Value, AuthToken),
+            Token = await GetGatewayTokenAsync().ConfigureAwait(false),
             SessionId = sessionId,
             Sequence = lastSeq ?? 0
         };
@@ -311,7 +317,9 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
         await _sentGatewayMessageEvent.InvokeAsync(opCode).ConfigureAwait(false);
         if (QQBotDebugger.IsDebuggingPacket)
         {
-            string payloadString = JsonSerializer.Serialize(payload, _debugJsonSerializerOptions);
+            string payloadString = opCode is GatewayOpCode.Identify or GatewayOpCode.Resume
+                ? "[authentication payload omitted]"
+                : JsonSerializer.Serialize(payload, _debugJsonSerializerOptions);
             QQBotDebugger.DebugPacket(
                 $"[{DateTimeOffset.Now:HH:mm:ss}] -> [{opCode}] \n{payloadString}".TrimEnd('\n'));
         }

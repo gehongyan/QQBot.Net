@@ -35,32 +35,23 @@ public partial class QQBotSocketClient
     private async Task HandleGatewayReconnectAsync()
     {
         await _gatewayLogger.DebugAsync("Received Reconnect").ConfigureAwait(false);
-        Connection.Error(new GatewayReconnectException("Server requested a reconnect"));
+        Connection.Error(new ServerReconnectException());
     }
 
-    private async Task HandleGatewayInvalidSessionAsync()
+    private void ResetSession()
     {
-        await _gatewayLogger.DebugAsync("Received InvalidSession").ConfigureAwait(false);
-        await _gatewayLogger.WarningAsync("Failed to resume previous session").ConfigureAwait(false);
-
         _sessionId = null;
-        _lastSeq = 0;
+        _lastSeq = null;
+        _previousSessionUser = null;
         _messageIdCache.Clear();
+    }
 
-        if (_shardedClient != null)
-        {
-            await _shardedClient.AcquireIdentifyLockAsync(ShardId, Connection.CancellationToken).ConfigureAwait(false);
-            try
-            {
-                await ApiClient.SendIdentifyAsync(ShardId, TotalShards, _gatewayIntents).ConfigureAwait(false);
-            }
-            finally
-            {
-                _shardedClient.ReleaseIdentifyLock();
-            }
-        }
-        else
-            await ApiClient.SendIdentifyAsync(ShardId, TotalShards, _gatewayIntents).ConfigureAwait(false);
+    private Task HandleGatewayInvalidSessionAsync()
+    {
+        // The gateway can close immediately after InvalidSession. Identify on a fresh socket.
+        ResetSession();
+        Connection.Error(new GatewayReconnectException("Invalid session; reconnecting with Identify"));
+        return Task.CompletedTask;
     }
 
     private async Task HandleGatewayHelloAsync(object? payload)

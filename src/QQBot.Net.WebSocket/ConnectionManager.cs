@@ -1,5 +1,6 @@
 using QQBot.Logging;
 using QQBot.Net;
+using QQBot.WebSocket;
 
 namespace QQBot;
 
@@ -54,7 +55,7 @@ internal class ConnectionManager : IDisposable
             {
                 WebSocketClosedException? ex2 = ex as WebSocketClosedException;
                 if (ex2?.CloseCode == 4006)
-                    CriticalError(new Exception("WebSocket session expired", ex));
+                    Error(new Exception("WebSocket session expired", ex));
                 else if (ex2?.CloseCode == 4014)
                     CriticalError(new Exception("WebSocket connection was closed", ex));
                 else
@@ -98,12 +99,16 @@ internal class ConnectionManager : IDisposable
                         Error(ex); //In case this exception didn't come from another Error call
                         if (!reconnectCancellationToken.IsCancellationRequested)
                         {
-                            await _logger.WarningAsync(ex).ConfigureAwait(false);
+                            if (ex is ServerReconnectException)
+                                await _logger.InfoAsync(ex.Message).ConfigureAwait(false);
+                            else
+                                await _logger.WarningAsync(ex).ConfigureAwait(false);
                             await DisconnectAsync(ex, true).ConfigureAwait(false);
                         }
                         else
                         {
-                            await _logger.ErrorAsync(ex).ConfigureAwait(false);
+                            if (ex is not OperationCanceledException)
+                                await _logger.ErrorAsync(ex).ConfigureAwait(false);
                             await DisconnectAsync(ex, false).ConfigureAwait(false);
                         }
                     }
@@ -140,13 +145,13 @@ internal class ConnectionManager : IDisposable
             .CreateLinkedTokenSource(_connectionCancellationToken.Token, reconnectCancellationToken.Token);
         CancellationToken = _combinedCancellationToken.Token;
 
-        _connectionPromise = new TaskCompletionSource<bool>();
+        _connectionPromise = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         State = ConnectionState.Connecting;
         await _logger.InfoAsync("Connecting").ConfigureAwait(false);
 
         try
         {
-            TaskCompletionSource<bool> readyPromise = new();
+            TaskCompletionSource<bool> readyPromise = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _readyPromise = readyPromise;
 
             //Abort connection on timeout
@@ -158,9 +163,9 @@ internal class ConnectionManager : IDisposable
                     await Task.Delay(_connectionTimeout, cancellationToken).ConfigureAwait(false);
                     readyPromise.TrySetException(new TimeoutException());
                 }
-                catch (OperationCanceledException e)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    Console.WriteLine(e.Message);
+                    // Disconnect cancels the handshake timer.
                 }
             }, CancellationToken.None);
 
@@ -206,9 +211,9 @@ internal class ConnectionManager : IDisposable
 
     public void Cancel()
     {
+        _reconnectCancellationToken?.Cancel();
         _readyPromise?.TrySetCanceled();
         _connectionPromise?.TrySetCanceled();
-        _reconnectCancellationToken?.Cancel();
         _connectionCancellationToken?.Cancel();
     }
 
@@ -257,3 +262,5 @@ internal class ConnectionManager : IDisposable
 
     public void Dispose() => Dispose(true);
 }
+
+internal sealed class ServerReconnectException() : GatewayReconnectException("Server requested a reconnect");

@@ -235,6 +235,13 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
 
     private async Task OnDisconnectingAsync(Exception ex)
     {
+        if (ex.GetBaseException() is Net.WebSocketClosedException { CloseCode: 4004 or 4006 or 4007 } closed)
+        {
+            ResetSession();
+            await _gatewayLogger.InfoAsync($"Gateway closed with {closed.CloseCode}; next connection will use Identify")
+                .ConfigureAwait(false);
+        }
+
         await _gatewayLogger.DebugAsync("Disconnecting ApiClient").ConfigureAwait(false);
         await ApiClient.DisconnectAsync(ex).ConfigureAwait(false);
 
@@ -507,7 +514,7 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
     internal virtual async Task ProcessMessageAsync(GatewayOpCode opCode, int? sequence, string? type,
         string? eventId, object? payload)
     {
-        if (sequence.HasValue)
+        if (opCode == GatewayOpCode.Dispatch && sequence.HasValue)
         {
             int expectedSeq = (_lastSeq ?? 0) + 1;
             if (sequence.Value != expectedSeq)
