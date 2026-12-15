@@ -86,7 +86,7 @@ internal class QQBotSocketApiClient : QQBotRestApiClient
         WebSocketClient.BinaryMessage += OnBinaryMessage;
         WebSocketClient.Closed += async ex =>
         {
-            if (ex is Net.WebSocketClosedException { CloseCode: 4004 })
+            if (ex.GetBaseException() is Net.WebSocketClosedException { CloseCode: 4004 })
                 await InvalidateAccessTokenAsync().ConfigureAwait(false);
             if (QQBotDebugger.IsDebuggingPacket)
                 QQBotDebugger.DebugPacket(ex.ToString());

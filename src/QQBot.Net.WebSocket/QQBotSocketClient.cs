@@ -26,9 +26,16 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
     private readonly Logger _gatewayLogger;
     private readonly SemaphoreSlim _stateLock;
     private readonly MessageIdCache _messageIdCache;
+    private readonly object _dispatchSequenceLock = new();
+    private readonly Queue<(long ReceiptId, int Sequence)> _dispatchSequences = new();
+    private readonly Dictionary<int, DispatchSequenceReceipt> _dispatchReceiptsBySequence = new();
+    private readonly HashSet<long> _completedDispatchSequences = [];
 
     private Guid? _sessionId;
     private int? _lastSeq;
+    private int? _lastProcessedSeq;
+    private long _dispatchSequenceGeneration;
+    private long _nextDispatchReceiptId;
     private int _heartbeatInterval;
     private Task? _heartbeatTask;
     private Task? _guildDownloadTask;
@@ -216,7 +223,7 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
             if (_sessionId.HasValue)
             {
                 await _gatewayLogger.DebugAsync("Resuming").ConfigureAwait(false);
-                await ApiClient.SendResumeAsync(_sessionId.Value, _lastSeq).ConfigureAwait(false);
+                await ApiClient.SendResumeAsync(_sessionId.Value, GetLastProcessedSequence()).ConfigureAwait(false);
             }
             else
             {
@@ -235,10 +242,11 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
 
     private async Task OnDisconnectingAsync(Exception ex)
     {
-        if (ex.GetBaseException() is Net.WebSocketClosedException { CloseCode: 4004 or 4006 or 4007 } closed)
+        int? closeCode = (ex.GetBaseException() as Net.WebSocketClosedException)?.CloseCode;
+        if (GatewayCloseCode.RequiresIdentify(closeCode))
         {
             ResetSession();
-            await _gatewayLogger.InfoAsync($"Gateway closed with {closed.CloseCode}; next connection will use Identify")
+            await _gatewayLogger.InfoAsync($"Gateway closed with {closeCode}; next connection will use Identify")
                 .ConfigureAwait(false);
         }
 
@@ -519,7 +527,8 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
             int expectedSeq = (_lastSeq ?? 0) + 1;
             if (sequence.Value != expectedSeq)
                 await _gatewayLogger.WarningAsync($"Missed a sequence number. Expected {expectedSeq}, got {sequence.Value}.");
-            _lastSeq = sequence.Value;
+            if (!_lastSeq.HasValue || sequence.Value > _lastSeq.Value)
+                _lastSeq = sequence.Value;
         }
 
         _lastMessageTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -538,7 +547,7 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
                     await HandleGatewayReconnectAsync().ConfigureAwait(false);
                     break;
                 case GatewayOpCode.InvalidSession:
-                    await HandleGatewayInvalidSessionAsync().ConfigureAwait(false);
+                    await HandleGatewayInvalidSessionAsync(payload).ConfigureAwait(false);
                     break;
                 case GatewayOpCode.Hello:
                     await HandleGatewayHelloAsync(payload).ConfigureAwait(false);
@@ -569,10 +578,12 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
     internal async Task ProcessGatewayEventAsync(int sequence, string type, object payload)
     {
         string? eventId = null;
+        DispatchSequenceReceipt? receipt = null;
         if (payload is GatewayDispatchPayload dispatchPayload)
         {
             eventId = dispatchPayload.EventId;
             payload = dispatchPayload.Payload;
+            receipt = dispatchPayload.Receipt;
         }
 
         await _gatewayLogger.DebugAsync($"Received Dispatch ({type})").ConfigureAwait(false);
@@ -807,6 +818,8 @@ public partial class QQBotSocketClient : BaseSocketClient, IQQBotClient
                     await _gatewayLogger.WarningAsync($"Unknown Dispatch ({type})").ConfigureAwait(false);
                 break;
         }
+
+        MarkDispatchSequenceProcessed(receipt);
     }
 
     #endregion

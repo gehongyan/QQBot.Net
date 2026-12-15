@@ -6,6 +6,8 @@ namespace QQBot;
 
 internal class ConnectionManager : IDisposable
 {
+    private static readonly TimeSpan StableConnectionDuration = TimeSpan.FromSeconds(5);
+
     public event Func<Task> Connected
     {
         add => _connectedEvent.Add(value);
@@ -53,11 +55,12 @@ internal class ConnectionManager : IDisposable
         {
             if (ex != null)
             {
-                WebSocketClosedException? ex2 = ex as WebSocketClosedException;
+                WebSocketClosedException? ex2 = ex.GetBaseException() as WebSocketClosedException;
                 if (ex2?.CloseCode == 4006)
                     Error(new Exception("WebSocket session expired", ex));
-                else if (ex2?.CloseCode == 4014)
-                    CriticalError(new Exception("WebSocket connection was closed", ex));
+                else if (GatewayCloseCode.IsNonRetryable(ex2?.CloseCode))
+                    CriticalError(new Exception(
+                        $"WebSocket connection closed with non-retryable code {ex2!.CloseCode}", ex));
                 else
                     Error(new Exception("WebSocket connection was closed", ex));
             }
@@ -85,10 +88,12 @@ internal class ConnectionManager : IDisposable
                 int nextReconnectDelay = 1000;
                 while (!reconnectCancellationToken.IsCancellationRequested)
                 {
+                    Exception? connectionException = null;
+                    DateTimeOffset? readyAt = null;
                     try
                     {
                         await ConnectAsync(reconnectCancellationToken).ConfigureAwait(false);
-                        nextReconnectDelay = 1000; //Reset delay
+                        readyAt = DateTimeOffset.UtcNow;
                         if (_connectionPromise is null)
                             await _logger.ErrorAsync("The connection promise was null after connecting").ConfigureAwait(false);
                         else
@@ -96,6 +101,14 @@ internal class ConnectionManager : IDisposable
                     }
                     catch (Exception ex)
                     {
+                        connectionException = ex;
+                        if (!reconnectCancellationToken.IsCancellationRequested
+                            && readyAt.HasValue
+                            && DateTimeOffset.UtcNow - readyAt.Value >= StableConnectionDuration)
+                        {
+                            nextReconnectDelay = 1000;
+                        }
+
                         Error(ex); //In case this exception didn't come from another Error call
                         if (!reconnectCancellationToken.IsCancellationRequested)
                         {
@@ -113,13 +126,32 @@ internal class ConnectionManager : IDisposable
                         }
                     }
 
-                    if (!reconnectCancellationToken.IsCancellationRequested)
+                    if (reconnectCancellationToken.IsCancellationRequested)
+                        continue;
+
+                    TimeSpan? retryDelay = connectionException switch
                     {
-                        //Wait before reconnecting
-                        await Task.Delay(nextReconnectDelay, reconnectCancellationToken.Token).ConfigureAwait(false);
-                        nextReconnectDelay = nextReconnectDelay * 2 + jitter.Next(-250, 250);
-                        if (nextReconnectDelay > 60000)
-                            nextReconnectDelay = 60000;
+                        InvalidSessionReconnectException invalidSession => invalidSession.RetryDelay,
+                        ServerReconnectException => null,
+                        not null => TimeSpan.FromMilliseconds(nextReconnectDelay),
+                        _ => null
+                    };
+
+                    if (retryDelay.HasValue)
+                    {
+                        try
+                        {
+                            await Task.Delay(retryDelay.Value, reconnectCancellationToken.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (reconnectCancellationToken.IsCancellationRequested)
+                        {
+                            break;
+                        }
+
+                        if (connectionException is not InvalidSessionReconnectException)
+                        {
+                            nextReconnectDelay = Math.Min(nextReconnectDelay * 2 + jitter.Next(-250, 250), 30000);
+                        }
                     }
                 }
             }
@@ -264,3 +296,11 @@ internal class ConnectionManager : IDisposable
 }
 
 internal sealed class ServerReconnectException() : GatewayReconnectException("Server requested a reconnect");
+
+internal sealed class InvalidSessionReconnectException(bool canResume)
+    : GatewayReconnectException(canResume
+        ? "Invalid session; reconnecting with Resume"
+        : "Invalid session; reconnecting with Identify")
+{
+    internal TimeSpan RetryDelay { get; } = TimeSpan.FromSeconds(3);
+}

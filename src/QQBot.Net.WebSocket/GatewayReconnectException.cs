@@ -14,3 +14,14 @@ public class GatewayReconnectException : Exception
     {
     }
 }
+
+internal static class GatewayCloseCode
+{
+    internal static bool IsNonRetryable(int? closeCode) =>
+        closeCode is 4001 or 4002 or 4010 or 4011 or 4012 or 4013 or 4014 or 4914 or 4915;
+
+    internal static bool RequiresIdentify(int? closeCode) =>
+        closeCode is 4001 or 4002 or 4004 or 4006 or 4007 or 4009
+            or 4010 or 4011 or 4012 or 4013 or 4014
+            or (>= 4900 and <= 4915);
+}

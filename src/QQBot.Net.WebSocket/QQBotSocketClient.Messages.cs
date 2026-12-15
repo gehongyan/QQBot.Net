@@ -22,8 +22,9 @@ public partial class QQBotSocketClient
             await _gatewayLogger.WarningAsync($"Received Dispatch with no payload ({type})").ConfigureAwait(false);
             return;
         }
+        DispatchSequenceReceipt? receipt = sequence.HasValue ? RegisterDispatchSequence(sequence.Value) : null;
         await MessageQueue.EnqueueAsync(sequence ?? _lastSeq ?? 0, type,
-            new GatewayDispatchPayload(eventId, payload)).ConfigureAwait(false);
+            new GatewayDispatchPayload(eventId, payload, receipt)).ConfigureAwait(false);
     }
 
     private async Task HandleGatewayHeartbeatAsync()
@@ -44,14 +45,68 @@ public partial class QQBotSocketClient
         _lastSeq = null;
         _previousSessionUser = null;
         _messageIdCache.Clear();
+        lock (_dispatchSequenceLock)
+        {
+            _dispatchSequenceGeneration++;
+            _dispatchSequences.Clear();
+            _dispatchReceiptsBySequence.Clear();
+            _completedDispatchSequences.Clear();
+            _lastProcessedSeq = null;
+        }
     }
 
-    private Task HandleGatewayInvalidSessionAsync()
+    private Task HandleGatewayInvalidSessionAsync(object? payload)
     {
-        // The gateway can close immediately after InvalidSession. Identify on a fresh socket.
-        ResetSession();
-        Connection.Error(new GatewayReconnectException("Invalid session; reconnecting with Identify"));
+        bool canResume = DeserializePayload<bool>(payload);
+        if (!canResume)
+            ResetSession();
+
+        Connection.Error(new InvalidSessionReconnectException(canResume));
         return Task.CompletedTask;
+    }
+
+    private DispatchSequenceReceipt? RegisterDispatchSequence(int sequence)
+    {
+        lock (_dispatchSequenceLock)
+        {
+            if (_lastProcessedSeq.HasValue && sequence <= _lastProcessedSeq.Value)
+                return null;
+
+            if (_dispatchReceiptsBySequence.TryGetValue(sequence, out DispatchSequenceReceipt? existing))
+                return existing;
+
+            DispatchSequenceReceipt receipt = new(_dispatchSequenceGeneration, ++_nextDispatchReceiptId);
+            _dispatchSequences.Enqueue((receipt.ReceiptId, sequence));
+            _dispatchReceiptsBySequence.Add(sequence, receipt);
+            return receipt;
+        }
+    }
+
+    private int? GetLastProcessedSequence()
+    {
+        lock (_dispatchSequenceLock)
+            return _lastProcessedSeq;
+    }
+
+    private void MarkDispatchSequenceProcessed(DispatchSequenceReceipt? receipt)
+    {
+        if (receipt is null)
+            return;
+
+        lock (_dispatchSequenceLock)
+        {
+            if (receipt.Generation != _dispatchSequenceGeneration)
+                return;
+
+            _completedDispatchSequences.Add(receipt.ReceiptId);
+            while (_dispatchSequences.TryPeek(out (long ReceiptId, int Sequence) pending)
+                   && _completedDispatchSequences.Remove(pending.ReceiptId))
+            {
+                _dispatchSequences.Dequeue();
+                _dispatchReceiptsBySequence.Remove(pending.Sequence);
+                _lastProcessedSeq = pending.Sequence;
+            }
+        }
     }
 
     private async Task HandleGatewayHelloAsync(object? payload)
