@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("QQBot.Net.Webhook")]
 [assembly: InternalsVisibleTo("QQBot.Net.Webhook.AspNet")]
 [assembly: InternalsVisibleTo("QQBot.Net.Webhook.HttpListener")]
+[assembly: InternalsVisibleTo("QQBot.Net.Upload.Tests")]
