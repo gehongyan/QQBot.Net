@@ -32,7 +32,10 @@ MediaUploadSource fromUri = MediaUploadSource.FromUri(new Uri("https://example.c
 MediaUploadSource fromMemory = MediaUploadSource.FromMemory(memory, "image.png", AttachmentType.Image);
 
 IProgress<MediaUploadProgress> progress = null;   // 可选，已确认分片的进度接收器
-MediaUploadOptions uploadOptions = null;          // 可选，自动上传配置
+MediaUploadOptions uploadOptions = new()
+{
+    MaximumConcurrency = 4 // 可选上限；实际并发数仍受服务端配置约束
+};
 
 // 单聊富媒体上传（预上传 + 分片上传 + 分片合并，全自动）
 MediaUploadResult c2cResult = await userChannel.UploadMediaAsync(fromFile, progress, uploadOptions);
@@ -41,7 +44,11 @@ MediaUploadResult groupResult = await groupChannel.UploadMediaAsync(fromFile, pr
 
 // 上传结果可直接作为附件发送
 await userChannel.SendMessageAsync(attachment: c2cResult.Attachment);
+await groupChannel.SendMessageAsync(attachment: groupResult.Attachment);
 ```
+
+如果同一频道需要多次发送同一个文件，先调用一次 `UploadMediaAsync`，再重复使用返回的
+`Attachment`。直接把文件路径或流作为 `FileAttachment` 传给每次 `SendMessageAsync`，会在每次发送时重新上传。
 
 > 说明：QQ 官方将富媒体上传分为「上传 / 预上传 / 分片上传完成」三个分步接口，并分单聊与群聊两套，
 > QQBot.Net 将这六种情况统一封装为 `UploadMediaAsync`，分片细节由 SDK 按服务端下发的并发和重试配置自动管理。
