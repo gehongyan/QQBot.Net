@@ -22,6 +22,7 @@ jobs:
   call_doc:
     name: Generate Documentation
     needs: build_and_test
+    if: github.repository == 'gehongyan/QQBot.Net'
     uses: ./.github/workflows/doc.yml
     with:
       dotnet-version: 10.0.x
