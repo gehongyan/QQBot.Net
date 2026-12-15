@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using QQBot.API.Rest;
 
@@ -61,7 +62,10 @@ internal static class MediaUploadHelper
             return await UploadUriAsync(channel, client, source, options).ConfigureAwait(false);
         }
 
-        CancellationToken cancellationToken = options.CancellationToken;
+        using CancellationTokenSource uploadCancellation =
+            CancellationTokenSource.CreateLinkedTokenSource(options.CancellationToken);
+        options.CancellationToken = uploadCancellation.Token;
+        CancellationToken cancellationToken = uploadCancellation.Token;
         await using UploadInput input = await UploadInput.CreateAsync(source, cancellationToken).ConfigureAwait(false);
         MediaUploadDescriptor descriptor = await CreateDescriptorAsync(source, input.Stream, cancellationToken)
             .ConfigureAwait(false);
@@ -80,30 +84,60 @@ internal static class MediaUploadHelper
 
         long confirmedBytes = 0;
         int confirmedPartCount = 0;
+        object progressLock = new();
         List<Task> activeUploads = [];
-        foreach (MediaUploadPart part in session.Parts.OrderBy(x => x.Index))
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (part.Length > int.MaxValue)
-                throw new NotSupportedException("A media upload part is too large to buffer.");
-
-            byte[] buffer = GC.AllocateUninitializedArray<byte>((int)part.Length);
-            await ReadExactlyAsync(input.Stream, buffer, cancellationToken).ConfigureAwait(false);
-            string md5 = Convert.ToHexString(MD5.HashData(buffer)).ToLowerInvariant();
-            activeUploads.Add(UploadAndConfirmPartAsync(session, part, buffer, md5, descriptor.Length,
-                session.Parts.Count, session.Configuration, progress,
-                () => Interlocked.Add(ref confirmedBytes, part.Length),
-                () => Interlocked.Increment(ref confirmedPartCount), options, cancellationToken));
-
-            if (activeUploads.Count >= concurrency)
+            foreach (MediaUploadPart part in session.Parts.OrderBy(x => x.Index))
             {
-                Task completed = await Task.WhenAny(activeUploads).ConfigureAwait(false);
-                activeUploads.Remove(completed);
-                await completed.ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (part.Length > int.MaxValue)
+                    throw new NotSupportedException("A media upload part is too large to buffer.");
+
+                int partLength = (int)part.Length;
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(partLength);
+                bool bufferTransferred = false;
+                try
+                {
+                    await ReadExactlyAsync(input.Stream, buffer.AsMemory(0, partLength), cancellationToken)
+                        .ConfigureAwait(false);
+                    string md5 = Convert.ToHexString(MD5.HashData(buffer.AsSpan(0, partLength))).ToLowerInvariant();
+                    Task uploadTask = UploadAndConfirmPartAsync(session, part, buffer, partLength, md5,
+                        descriptor.Length, session.Parts.Count, session.Configuration, progress,
+                        progressLock, () => Interlocked.Add(ref confirmedBytes, part.Length),
+                        () => Interlocked.Increment(ref confirmedPartCount), options, cancellationToken);
+                    bufferTransferred = true;
+                    activeUploads.Add(uploadTask);
+                }
+                finally
+                {
+                    if (!bufferTransferred)
+                        ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                }
+
+                if (activeUploads.Count >= concurrency)
+                {
+                    Task completed = await Task.WhenAny(activeUploads).ConfigureAwait(false);
+                    activeUploads.Remove(completed);
+                    await completed.ConfigureAwait(false);
+                }
             }
+            await Task.WhenAll(activeUploads).ConfigureAwait(false);
+            return await session.CompleteAsync(null, options).ConfigureAwait(false);
         }
-        await Task.WhenAll(activeUploads).ConfigureAwait(false);
-        return await session.CompleteAsync(null, options).ConfigureAwait(false);
+        catch
+        {
+            uploadCancellation.Cancel();
+            try
+            {
+                await Task.WhenAll(activeUploads).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Preserve the original upload failure after draining in-flight parts.
+            }
+            throw;
+        }
     }
 
     public static async Task ConfirmPartAsync(IMediaUploadChannel channel, BaseQQBotClient client,
@@ -269,20 +303,36 @@ internal static class MediaUploadHelper
     }
 
     private static async Task UploadAndConfirmPartAsync(RestMediaUploadSession session, MediaUploadPart part,
-        byte[] buffer, string md5, long totalBytes, int totalPartCount, MediaUploadConfiguration configuration,
-        IProgress<MediaUploadProgress>? progress, Func<long> addConfirmedBytes, Func<int> addConfirmedPartCount,
+        byte[] buffer, int bufferLength, string md5, long totalBytes, int totalPartCount,
+        MediaUploadConfiguration configuration,
+        IProgress<MediaUploadProgress>? progress, object progressLock, Func<long> addConfirmedBytes,
+        Func<int> addConfirmedPartCount,
         RequestOptions? options, CancellationToken cancellationToken)
     {
-        await PutPartAsync(part.UploadUri, buffer, configuration, cancellationToken).ConfigureAwait(false);
-        await session.ConfirmPartAsync(new MediaUploadPartCompletion(part.Index, part.Length, md5), options)
-            .ConfigureAwait(false);
-        long confirmedBytes = addConfirmedBytes();
-        int confirmedPartCount = addConfirmedPartCount();
-        progress?.Report(new MediaUploadProgress(totalBytes, confirmedBytes, confirmedPartCount, totalPartCount));
+        try
+        {
+            await PutPartAsync(part.UploadUri, buffer, bufferLength, configuration, cancellationToken)
+                .ConfigureAwait(false);
+            await session.ConfirmPartAsync(new MediaUploadPartCompletion(part.Index, part.Length, md5), options)
+                .ConfigureAwait(false);
+            long confirmedBytes;
+            int confirmedPartCount;
+            lock (progressLock)
+            {
+                confirmedBytes = addConfirmedBytes();
+                confirmedPartCount = addConfirmedPartCount();
+                progress?.Report(new MediaUploadProgress(totalBytes, confirmedBytes,
+                    confirmedPartCount, totalPartCount));
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
-    private static async Task PutPartAsync(Uri uploadUri, byte[] content, MediaUploadConfiguration configuration,
-        CancellationToken cancellationToken)
+    private static async Task PutPartAsync(Uri uploadUri, byte[] content, int contentLength,
+        MediaUploadConfiguration configuration, CancellationToken cancellationToken)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
         Exception? lastException = null;
@@ -300,7 +350,7 @@ internal static class MediaUploadHelper
             {
                 using HttpRequestMessage request = new(HttpMethod.Put, uploadUri)
                 {
-                    Content = new ByteArrayContent(content)
+                    Content = new ByteArrayContent(content, 0, contentLength)
                 };
                 using HttpResponseMessage response = await UploadClient
                     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestCancellation.Token)
@@ -325,12 +375,13 @@ internal static class MediaUploadHelper
         throw new HttpRequestException("Media upload part PUT failed before the server retry timeout elapsed.", lastException);
     }
 
-    private static async Task ReadExactlyAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    private static async Task ReadExactlyAsync(Stream stream, Memory<byte> buffer,
+        CancellationToken cancellationToken)
     {
         int offset = 0;
         while (offset < buffer.Length)
         {
-            int read = await stream.ReadAsync(buffer.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            int read = await stream.ReadAsync(buffer[offset..], cancellationToken).ConfigureAwait(false);
             if (read == 0)
                 throw new EndOfStreamException("The media upload source ended before a complete upload part was read.");
             offset += read;
@@ -356,9 +407,13 @@ internal static class MediaUploadHelper
             return source.Kind switch
             {
                 MediaUploadSourceKind.FilePath when source.FilePath is not null => Task.FromResult(
-                    new UploadInput(File.OpenRead(source.FilePath), true)),
+                    new UploadInput(new FileStream(source.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                        HashReadBufferByteCount, FileOptions.Asynchronous | FileOptions.SequentialScan), true)),
                 MediaUploadSourceKind.Stream when source.Stream is { CanRead: true, CanSeek: true } stream => Task.FromResult(
                     new UploadInput(stream, false)),
+                MediaUploadSourceKind.Memory when MemoryMarshal.TryGetArray(source.Memory,
+                    out ArraySegment<byte> segment) && segment.Array is not null => Task.FromResult(
+                    new UploadInput(new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false), true)),
                 MediaUploadSourceKind.Memory => Task.FromResult(
                     new UploadInput(new MemoryStream(source.Memory.ToArray(), writable: false), true)),
                 _ => throw new InvalidOperationException("The media upload source is invalid.")
